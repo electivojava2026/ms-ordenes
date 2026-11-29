@@ -1,6 +1,11 @@
 target/
-!target/*.jar
 .git
+.github/
 .idea
+.vscode
 *.iml
+*.md
 compose.yaml
+mise.toml
+postman/
+deploy/
