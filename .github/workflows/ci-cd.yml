@@ -1,0 +1,142 @@
+# Pipeline CI/CD de ms-ordenes
+#   PR a main     -> build + tests
+#   push a main   -> build + tests -> imagen Docker en GHCR -> despliegue en la EC2 de ms-ordenes
+# Secretos de la organización requeridos: ver deploy/README.md
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  SERVICE: ms-ordenes
+  DB_NAME: db_ordenes
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  test:
+    name: Build y tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Compilar y ejecutar tests
+        run: ./mvnw -B verify
+
+      - name: Publicar reportes de tests
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reportes-tests
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+
+  image:
+    name: Imagen Docker
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Cada imagen queda etiquetada con el commit que la generó (trazabilidad)
+      - name: Construir y publicar
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Despliegue en EC2
+    needs: image
+    runs-on: ubuntu-latest
+    environment: produccion
+    concurrency:
+      group: deploy-ms-ordenes
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      EC2_HOST: ${{ secrets.EC2_ORDENES }}
+      EC2_USER: ${{ secrets.EC2_USER }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Preparar llave SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/ec2.pem
+          chmod 600 ~/.ssh/ec2.pem
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      # Conexión a RDS y configuración del microservicio. Los valores sensibles vienen de los secretos
+      - name: Generar archivos de entorno
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_USERNAME: ${{ secrets.DB_USERNAME }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          EVENTOS_HOST: ${{ secrets.EC2_EVENTOS }}
+          TICKETS_HOST: ${{ secrets.EC2_TICKETS }}
+        run: |
+          umask 077
+          mkdir -p out
+          cat > out/db.env <<EOF
+          PGHOST=$DB_HOST
+          PGPORT=5432
+          PGUSER=$DB_USERNAME
+          PGPASSWORD=$DB_PASSWORD
+          PGDATABASE=postgres
+          PGCONNECT_TIMEOUT=10
+          DB_NAME=$DB_NAME
+          EOF
+          cat > out/app.env <<EOF
+          SPRING_DATASOURCE_URL=jdbc:postgresql://$DB_HOST:5432/$DB_NAME
+          SPRING_DATASOURCE_USERNAME=$DB_USERNAME
+          SPRING_DATASOURCE_PASSWORD=$DB_PASSWORD
+          SPRING_DOCKER_COMPOSE_ENABLED=false
+          EVENTOS_URL=http://$EVENTOS_HOST:8080
+          TICKETS_URL=http://$TICKETS_HOST:8080
+          EOF
+
+      - name: Copiar archivos y desplegar
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ssh -i ~/.ssh/ec2.pem "$EC2_USER@$EC2_HOST" 'mkdir -p ~/eventpass && chmod 700 ~/eventpass'
+          scp -i ~/.ssh/ec2.pem out/db.env out/app.env deploy/deploy.sh "$EC2_USER@$EC2_HOST:eventpass/"
+          printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/ec2.pem "$EC2_USER@$EC2_HOST" \
+            "bash ~/eventpass/deploy.sh $SERVICE $IMAGE:$GITHUB_SHA $GITHUB_ACTOR"
+
+      - name: Verificar que responde desde internet
+        run: curl -fsS --retry 6 --retry-delay 5 --retry-all-errors "http://$EC2_HOST:8080/actuator/health"
