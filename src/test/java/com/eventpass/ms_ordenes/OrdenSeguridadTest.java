@@ -107,4 +107,13 @@ class OrdenSeguridadTest {
                 .content("{\"estado\":\"EMITIDA\"}"))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    void cuentaDeServicioPuedeCambiarEstado() throws Exception {
+        mockMvc.perform(patch("/api/v1/ordenes/9999/estado")
+                .header("Authorization", bearer("SERVICE"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"estado\":\"EMITIDA\"}"))
+                .andExpect(status().isNotFound()); // autorizado: llega al service y la orden no existe
+    }
 }

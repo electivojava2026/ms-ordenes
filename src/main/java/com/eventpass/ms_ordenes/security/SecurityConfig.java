@@ -41,7 +41,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/ordenes/mis-ordenes").hasRole("USER")
                         // Una orden por id: USER (solo la suya, lo valida el service) o STAFF
                         .requestMatchers(HttpMethod.GET, "/api/v1/ordenes/{id}").hasAnyRole("USER", "STAFF")
-                        // Listado general y cambio de estado: solo STAFF
+                        // Cambio de estado: STAFF o la cuenta de servicio (la Lambda de emision)
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/ordenes/{id}/estado").hasAnyRole("STAFF", "SERVICE")
+                        // Listado general: solo STAFF
                         .requestMatchers("/api/v1/ordenes/**").hasRole("STAFF")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

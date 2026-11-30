@@ -20,7 +20,6 @@ import com.eventpass.ms_ordenes.dto.TicketResponse;
 import com.eventpass.ms_ordenes.exception.EstadoInvalidoException;
 import com.eventpass.ms_ordenes.exception.RecursoNoEncontradoException;
 import com.eventpass.ms_ordenes.exception.SolicitudInvalidaException;
-import com.eventpass.ms_ordenes.messaging.OrdenPublisher;
 import com.eventpass.ms_ordenes.model.EstadoOrden;
 import com.eventpass.ms_ordenes.model.Orden;
 import com.eventpass.ms_ordenes.repository.OrdenRepository;
@@ -31,9 +30,6 @@ public class OrdenService {
 
     @Autowired
     private OrdenRepository ordenRepository;
-
-    @Autowired
-    private OrdenPublisher ordenPublisher;
 
     @Autowired
     private TicketClient ticketClient;
@@ -56,9 +52,6 @@ public class OrdenService {
         orden.setEstado(EstadoOrden.PENDIENTE_EMISION);
         orden.setFechaCreacion(LocalDateTime.now());
         Orden guardada = ordenRepository.save(orden);
-
-        // Deja la orden en la cola de emision (por ahora solo log)
-        ordenPublisher.publicar(guardada);
         return aRespuesta(guardada);
     }
 

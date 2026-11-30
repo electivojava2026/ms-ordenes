@@ -1,6 +1,6 @@
 package com.eventpass.ms_ordenes.messaging;
 
-import com.eventpass.ms_ordenes.model.Orden;
+import com.eventpass.ms_ordenes.dto.OrdenResponse;
 
 /**
  * Punto de enlace con la cola de "ordenes pendientes de emision" (Amazon SQS en el diagrama).
@@ -9,5 +9,5 @@ import com.eventpass.ms_ordenes.model.Orden;
  */
 public interface OrdenPublisher {
 
-    void publicar(Orden orden);
+    void publicar(OrdenResponse orden);
 }

@@ -20,6 +20,7 @@ import com.eventpass.ms_ordenes.dto.CambioEstadoRequest;
 import com.eventpass.ms_ordenes.dto.CompraResponse;
 import com.eventpass.ms_ordenes.dto.OrdenRequest;
 import com.eventpass.ms_ordenes.dto.OrdenResponse;
+import com.eventpass.ms_ordenes.messaging.OrdenPublisher;
 import com.eventpass.ms_ordenes.model.EstadoOrden;
 import com.eventpass.ms_ordenes.service.OrdenService;
 
@@ -30,12 +31,17 @@ public class OrdenController {
     @Autowired
     private OrdenService ordenService;
 
+    @Autowired
+    private OrdenPublisher ordenPublisher;
+
     // --- Comprador (USER) ---
 
     // Registra la compra: queda PENDIENTE_EMISION (el ticket se emite despues, de forma asincrona)
     @PostMapping
     public ResponseEntity<OrdenResponse> crear(Authentication auth, @RequestBody OrdenRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(ordenService.crear(auth.getName(), request));
+        OrdenResponse orden = ordenService.crear(auth.getName(), request); // la transaccion ya hizo commit
+        ordenPublisher.publicar(orden);                                    // solo POST / publica; /comprar no
+        return ResponseEntity.status(HttpStatus.CREATED).body(orden);
     }
 
     // Compra simulada: crea la orden y emite los tickets en el momento llamando a ms-tickets
