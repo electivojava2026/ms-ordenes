@@ -34,7 +34,7 @@ public class SecurityConfig {
                 // Sin token (o token invalido) -> 401. Con token pero sin el rol -> 403
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .authorizeHttpRequests(auth -> auth
-                    .requestMatchers("/error").permitAll()
+                    .requestMatchers("/error", "/actuator/health").permitAll()
                         // Comprador: crea sus compras y consulta las suyas
                         .requestMatchers(HttpMethod.POST, "/api/v1/ordenes").hasRole("USER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/ordenes/comprar").hasRole("USER")
