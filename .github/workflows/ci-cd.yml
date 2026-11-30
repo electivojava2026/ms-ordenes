@@ -108,6 +108,7 @@ jobs:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           EVENTOS_HOST: ${{ secrets.EC2_EVENTOS }}
           TICKETS_HOST: ${{ secrets.EC2_TICKETS }}
+          SQS_QUEUE_URL: ${{ secrets.SQS_QUEUE_URL }}
         run: |
           umask 077
           mkdir -p out
@@ -128,6 +129,10 @@ jobs:
           EVENTOS_URL=http://$EVENTOS_HOST:8080
           TICKETS_URL=http://$TICKETS_HOST:8080
           EOF
+          # Con la cola configurada, ms-ordenes publica en SQS; si no, solo deja registro en el log
+          if [ -n "$SQS_QUEUE_URL" ]; then
+            printf 'APP_SQS_ENABLED=true\nSQS_QUEUE_URL=%s\nAWS_REGION=us-east-1\n' "$SQS_QUEUE_URL" >> out/app.env
+          fi
 
       - name: Copiar archivos y desplegar
         env:
